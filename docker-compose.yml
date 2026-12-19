@@ -1,0 +1,19 @@
+services:
+  yolo-api:
+    build: .
+    image: yolo-api-rust:latest
+    environment:
+      ADDR: ${ADDR:-:8080}
+      MODEL_PATH: ${MODEL_PATH:-/models/yolo26n.onnx}
+      IMG_SIZE: ${IMG_SIZE:-640}
+      MIN_CONF: ${MIN_CONF:-0.25}
+      INTRA_THREADS: ${INTRA_THREADS:-4}
+      POOL_SIZE: ${POOL_SIZE:-1}
+      API_KEY: ${API_KEY:-}
+      MAX_BODY_MB: ${MAX_BODY_MB:-8}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./models_custom:/models_custom:ro
+    restart: unless-stopped

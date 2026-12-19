@@ -1,0 +1,6 @@
+*
+!Cargo.toml
+!Cargo.lock
+!src
+!models/yolo26n.onnx
+!tests/testdata/bus.jpg

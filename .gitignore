@@ -1,0 +1,4 @@
+/target
+.env
+models_custom/*
+!models_custom/README.md
