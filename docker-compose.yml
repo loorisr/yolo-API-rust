@@ -1,7 +1,7 @@
 services:
   yolo-api:
     build: .
-    image: yolo-api-rust:latest
+    image: ghcr.io/loorisr/yolo-api-rust:latest
     environment:
       ADDR: ${ADDR:-:8080}
       MODEL_PATH: ${MODEL_PATH:-/models/yolo26n.onnx}

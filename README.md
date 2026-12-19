@@ -6,9 +6,12 @@ avec le moteur [rten](https://github.com/robertknight/rten) à la place d'ONNX
 Runtime pour réduire la RAM.
 
 ```bash
-docker compose up -d --build
+docker run -d -p 8080:8080 -e POOL_SIZE=1 -e INTRA_THREADS=4 ghcr.io/loorisr/yolo-api-rust:latest
 curl -F image=@tests/testdata/bus.jpg "localhost:8080/v1/detect?min_conf=0.3&classes=person,bus"
 ```
+
+Ou avec `docker-compose.yml` : `docker compose up -d` (ajouter `--build` pour
+compiler localement). L'image existe pour amd64 et arm64.
 
 Le contrat complet est dans `openapi.yaml`.
 
@@ -23,6 +26,8 @@ Mesuré en local dans Docker, avec `POOL_SIZE=1` et `INTRA_THREADS=4` :
 | Inférence | ~15 ms | ~30 ms |
 | Requête complète (810×1080) | 38 ms | 45 ms |
 | Image Docker | 145 Mo | 42 Mo |
+
+Détails, autres moteurs testés et explications : [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Différences
 
