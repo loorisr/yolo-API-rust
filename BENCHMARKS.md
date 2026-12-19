@@ -23,6 +23,7 @@ consomme 2,4 fois plus de RAM dans son réglage normal.
 | Moteur | Version | 1 thread | 4 threads | RAM | Pic |
 |---|---|---|---|---|---|
 | ONNX Runtime (C++, via `ort`) | 1.30.0 | 45 ms | **14,5 ms** | 128 Mo | 128 Mo |
+| `ultralytics-inference` (ONNX Runtime 1.31.0) | 0.0.71 | 45 ms | 15,4 ms | 136 Mo | 136 Mo |
 | ONNX Runtime sans arena | 1.30.0 | 54 ms | 20 ms | 54 Mo | 89 Mo |
 | `tract` | 0.23.12 | 65 ms | 24 ms | 64 Mo | 64 Mo |
 | **`rten`** | 0.28.0 | 63 ms | 25 ms | **53 Mo** | **53 Mo** |
@@ -33,8 +34,14 @@ consomme 2,4 fois plus de RAM dans son réglage normal.
   de `tract` n'ont pas été comparées de cette façon.
 - `burn` n'a pas profité des 4 threads dans la configuration testée.
 - `candle` plante à l'exécution de ce modèle ; la cause n'a pas été cherchée.
-- `ultralytics-inference` (0.0.71), la crate officielle, repose sur `ort`, donc sur
-  ONNX Runtime. Elle n'a pas été mesurée séparément.
+- `ultralytics-inference`, la crate officielle, repose sur `ort`, donc sur ONNX
+  Runtime : même vitesse à 1 ms près et un peu plus de RAM. Mesurée avec
+  `with_threads(n)`, sans ses fonctions optionnelles, sur `bus.jpg` et non sur
+  l'entrée synthétique des autres moteurs. L'appel `predict_image` complet, avec pré et
+  post-traitement mais sans le décodage JPEG, prend 16 ms sur 4 threads. Elle
+  trouve les mêmes 5 objets que ce serveur (1 bus, 4 personnes).
+  ONNX Runtime et `rten`, remesurés en même temps, donnent les mêmes valeurs que
+  dans le tableau.
 
 ## Serveur complet : Go et Rust
 
