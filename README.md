@@ -11,7 +11,7 @@ curl -F image=@tests/testdata/bus.jpg "localhost:8080/v1/detect?min_conf=0.3&cla
 ```
 
 Ou avec `docker-compose.yml` : `docker compose up -d` (ajouter `--build` pour
-compiler localement). L'image existe pour amd64 et arm64.
+compiler localement). L'image est publiée pour amd64 uniquement.
 
 Le contrat complet est dans `openapi.yaml`.
 
