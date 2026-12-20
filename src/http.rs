@@ -8,11 +8,13 @@ use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, FromRequest, Multipart, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::Response;
+use http_body_util::BodyExt;
 use image::{DynamicImage, ImageReader};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write;
 use std::io::Cursor;
+use std::mem::take;
 use std::path::{Path, absolute};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -235,7 +237,7 @@ impl App {
         s
     }
 
-    async fn detect(&self, req: Request, request_id: &str) -> Result<Value, ApiError> {
+    async fn detect(&self, req: &mut Request, request_id: &str) -> Result<Value, ApiError> {
         let Some(det) = self.ready().cloned() else {
             return Err(ApiError {
                 retry: false,
@@ -343,8 +345,20 @@ fn detection_json(d: &Detection) -> Value {
     })
 }
 
+/// Reads the rest of a refused upload without keeping it. Closing the
+/// connection while a proxy is still sending makes it answer 502 instead.
+async fn discard(mut body: Body, mut limit: usize) {
+    while let Some(Ok(frame)) = body.frame().await {
+        let len = frame.data_ref().map_or(0, Bytes::len);
+        if len > limit {
+            return;
+        }
+        limit -= len;
+    }
+}
+
 /// Reads the image from the multipart field `image` or from the raw body.
-async fn read_image(req: Request) -> Result<Bytes, ApiError> {
+async fn read_image(req: &mut Request) -> Result<Bytes, ApiError> {
     let body_error = |status: StatusCode, msg: &str| match status {
         StatusCode::PAYLOAD_TOO_LARGE => ApiError {
             status,
@@ -367,7 +381,7 @@ async fn read_image(req: Request) -> Result<Bytes, ApiError> {
     let raw = match media.as_str() {
         "multipart/form-data" => {
             const INVALID: &str = "invalid multipart body";
-            let mut parts = Multipart::from_request(req, &())
+            let mut parts = Multipart::from_request(take(req), &())
                 .await
                 .map_err(|_| bad_request(INVALID))?;
             loop {
@@ -385,7 +399,7 @@ async fn read_image(req: Request) -> Result<Bytes, ApiError> {
                 }
             }
         }
-        "image/jpeg" | "image/jpg" | "image/png" => Bytes::from_request(req, &())
+        "image/jpeg" | "image/jpg" | "image/png" => Bytes::from_request(take(req), &())
             .await
             .map_err(|e| body_error(e.status(), "cannot read image"))?,
         _ => {
@@ -455,7 +469,7 @@ fn request_id(headers: &HeaderMap) -> String {
     id.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
+async fn handle(State(app): State<Arc<App>>, mut req: Request) -> Response {
     let start = Instant::now();
     let id = request_id(req.headers());
     let (method, path) = (req.method().clone(), req.uri().path().to_string());
@@ -494,13 +508,20 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
             }
             "/v1/models" => Ok((StatusCode::OK, app.models().to_string())),
             "/v1/detect" => app
-                .detect(req, &id)
+                .detect(&mut req, &id)
                 .await
                 .map(|v| (StatusCode::OK, v.to_string())),
             _ => error(StatusCode::NOT_FOUND, "not found"),
         }
     };
 
+    if result.is_err() {
+        let _ = timeout(
+            BODY_TIMEOUT,
+            discard(req.into_body(), app.cfg.max_body_mb << 20),
+        )
+        .await;
+    }
     let retry = matches!(&result, Err(e) if e.retry);
     let (status, body) = result.unwrap_or_else(|e| {
         (
@@ -551,7 +572,7 @@ async fn handle(State(app): State<Arc<App>>, req: Request) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use http_body_util::BodyExt;
+    use http_body_util::Full;
     use tower::ServiceExt;
 
     const BUS: &[u8] = include_bytes!("../tests/testdata/bus.jpg");
@@ -608,6 +629,28 @@ mod tests {
         body.extend(data);
         body.extend(b"\r\n--B--\r\n");
         post("/v1/detect", "multipart/form-data; boundary=B", body)
+    }
+
+    #[tokio::test]
+    async fn refused_uploads_are_read_to_the_end() {
+        let app = loaded(&[("API_KEY", "k")]);
+        for (path, key, content_type, want) in [
+            ("/v1/detect?classes=nope", "k", "image/jpeg", 400),
+            ("/v1/detect", "k", "text/plain", 400),
+            ("/v1/detect", "bad", "image/jpeg", 401),
+        ] {
+            let read = Arc::new(AtomicBool::new(false));
+            let seen = read.clone();
+            let body = Full::new(Bytes::from_static(BUS)).map_frame(move |f| {
+                seen.store(true, Ordering::Relaxed);
+                f
+            });
+            let mut req = post(path, content_type, Body::new(body));
+            req.headers_mut()
+                .insert("x-api-key", HeaderValue::from_static(key));
+            assert_eq!(send(&app, req).await.0, want);
+            assert!(read.load(Ordering::Relaxed), "{path} {content_type}");
+        }
     }
 
     #[tokio::test]
