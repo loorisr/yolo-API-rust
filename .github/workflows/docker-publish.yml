@@ -44,6 +44,8 @@ jobs:
           load: true
           tags: yolo-api:ci
           labels: ${{ steps.meta.outputs.labels }}
+          # Otherwise the cached `apk upgrade` would miss new security fixes.
+          no-cache-filters: runtime
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Test the image
