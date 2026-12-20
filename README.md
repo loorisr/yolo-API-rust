@@ -25,7 +25,7 @@ Mesuré en local dans Docker, avec `POOL_SIZE=1` et `INTRA_THREADS=4` :
 | Pic (RSS), images 4K, 4 requêtes simultanées | 196 Mo | 89 Mo |
 | Inférence | ~15 ms | ~30 ms |
 | Requête complète (810×1080) | 38 ms | 45 ms |
-| Image Docker | 145 Mo | 42 Mo |
+| Image Docker | 145 Mo | 29 Mo |
 
 Détails, autres moteurs testés et explications : [BENCHMARKS.md](BENCHMARKS.md).
 

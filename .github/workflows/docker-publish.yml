@@ -44,14 +44,13 @@ jobs:
           load: true
           tags: yolo-api:ci
           labels: ${{ steps.meta.outputs.labels }}
-          # Otherwise the cached `apk upgrade` would miss new security fixes.
-          no-cache-filters: runtime
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Test the image
         run: |
           docker run -d --name yolo-api -p 8080:8080 yolo-api:ci
           scripts/test-api.sh --wait 60 --bench 3 || { docker logs yolo-api; exit 1; }
+          docker exec yolo-api /app/server healthcheck
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         if: github.event_name != 'pull_request'
         with:

@@ -14,6 +14,8 @@ use hyper_util::service::TowerToHyperService;
 use log::{Level, log};
 use serde_json::json;
 use std::collections::HashSet;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
 use std::process::exit;
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -21,9 +23,32 @@ use tokio::signal::unix::{SignalKind, signal};
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    if let Err(e) = run().await {
+    let result = match std::env::args().nth(1).as_deref() {
+        Some("healthcheck") => Config::load(|key| std::env::var(key).ok())
+            .and_then(|cfg| healthcheck(&cfg.addr).map_err(|e| e.to_string())),
+        _ => run().await,
+    };
+    if let Err(e) = result {
         eprintln!("fatal: {e}");
         exit(1);
+    }
+}
+
+/// Docker health check (the image has no shell): asks the local server for /ready.
+/// Docker enforces the timeout.
+fn healthcheck(addr: &str) -> std::io::Result<()> {
+    let mut stream = if addr.starts_with(':') {
+        TcpStream::connect(format!("127.0.0.1{addr}"))?
+    } else {
+        TcpStream::connect(addr)?
+    };
+    stream.write_all(b"GET /ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+    let mut status = String::new();
+    BufReader::new(stream).read_line(&mut status)?;
+    if status.split(' ').nth(1) == Some("200") {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!("not ready: {status:?}")))
     }
 }
 
@@ -137,4 +162,28 @@ fn load(cfg: &Config) -> Result<Detector, String> {
         json!({"objects": found.len(), "inference_ms": ms}),
     );
     Ok(det)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn healthcheck_follows_ready_status() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            for status in ["200 OK", "503 Service Unavailable"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+                assert_eq!(lines.next().unwrap().unwrap(), "GET /ready HTTP/1.1");
+                while !lines.next().unwrap().unwrap().is_empty() {}
+                write!(stream, "HTTP/1.1 {status}\r\n\r\n").unwrap();
+            }
+        });
+        assert!(healthcheck(&format!(":{port}")).is_ok());
+        assert!(healthcheck(&format!("127.0.0.1:{port}")).is_err());
+        server.join().unwrap();
+        assert!(healthcheck(&format!(":{port}")).is_err(), "server gone");
+    }
 }

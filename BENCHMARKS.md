@@ -63,7 +63,7 @@ Sans limite de cœurs, avec `GOGC=25` côté Go :
 |---|---|---|
 | RAM après 400 analyses | 121 Mo | **19 Mo** |
 | Requête complète (810×1080) | **38 ms** | 45 ms |
-| Image Docker | 145 Mo | **42 Mo** |
+| Image Docker | 145 Mo | **29 Mo** |
 
 La version Rust occupe moins dans Docker (~20 Mo) que le programme minimal
 (53 Mo) car l'allocateur de musl rend la mémoire au système après chaque analyse.
